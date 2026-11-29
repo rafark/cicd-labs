@@ -1,6 +1,6 @@
 name: "CI: Build and Run Light Smoke Tests"
 description: "Builds the plugin files using the git tags for versioning and for generation logs using conventional commits. Build guarantees the wp plugin check passes and by default it runs your playwright smoke tests."
-on: 
+on:
   workflow_call:
     inputs:
       upload-build:
@@ -18,577 +18,787 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-    # ==============================================================================
-    #  1. Setup & Config: Check changes AND resolve env.php env/config values
-    # ==============================================================================
-    setup:
-      name: Prepare CI and resolve config
-      runs-on: ubuntu-latest
-      outputs:
-        has_php: ${{ steps.php-changes.outputs.php }}
-        slug: ${{ steps.setup-config.outputs.slug }}
-        php_version_build: ${{ steps.setup-config.outputs.php_version_build }}
-        php_version_lint_source: ${{ steps.setup-config.outputs.php_version_lint_source }}
-        php_version_lint_build: ${{ steps.setup-config.outputs.php_version_lint_build }}
-        php_version_tests_e2e: ${{ steps.setup-config.outputs.php_version_tests_e2e }}
-        php_version_tests_php: ${{ steps.setup-config.outputs.php_version_tests_php }}
-        node_version_build: ${{ steps.setup-config.outputs.node_version_build }}
-        tests_playwright: ${{ steps.setup-config.outputs.tests_playwright }}
-        tests_php: ${{ steps.setup-config.outputs.tests_php }}
-        tests_plugin_check: ${{ steps.setup-config.outputs.tests_plugin_check }}
-      steps:
-        - uses: actions/checkout@v4
+  # ==============================================================================
+  #  1. Setup & Config: Check changes AND resolve env.php env/config values
+  # ==============================================================================
+  setup:
+    name: Prepare CI and resolve config
+    runs-on: ubuntu-latest
+    outputs:
+      has_php: ${{ steps.php-changes.outputs.php }}
+      slug: ${{ steps.setup-config.outputs.slug }}
+      php_version_build: ${{ steps.setup-config.outputs.php_version_build }}
+      php_version_lint_source: ${{ steps.setup-config.outputs.php_version_lint_source }}
+      php_version_lint_build: ${{ steps.setup-config.outputs.php_version_lint_build }}
+      php_version_tests_e2e: ${{ steps.setup-config.outputs.php_version_tests_e2e }}
+      php_version_tests_php: ${{ steps.setup-config.outputs.php_version_tests_php }}
+      node_version_build: ${{ steps.setup-config.outputs.node_version_build }}
+      tests_playwright: ${{ steps.setup-config.outputs.tests_playwright }}
+      tests_php: ${{ steps.setup-config.outputs.tests_php }}
+      tests_plugin_check: ${{ steps.setup-config.outputs.tests_plugin_check }}
+    steps:
+      - uses: actions/checkout@v4
 
-        - uses: dorny/paths-filter@v3
-          id: php-changes
-          with:
-            filters: |
-              php:
-                - '**/*.php'
+      - uses: dorny/paths-filter@v3
+        id: php-changes
+        with:
+          filters: |
+            php:
+              - '**/*.php'
 
-        # pq requires 84.
-        - name: Setup PHP 8.4 for the tooling
-          uses: shivammathur/setup-php@2.37.2
-          with:
-            php-version: '8.4'
-            coverage: none
-        - name: Setup slug and config from env.php
-          id: setup-config
-          run: |
-            curl -L https://raw.githubusercontent.com/neblabs/pq/main/bin/install.sh | bash
+      # pq requires 84.
+      - name: Setup PHP 8.4 for the tooling
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: '8.4'
+          coverage: none
 
-            # ---- slug ----  
-            # Do not add a fail guard. 
-            # Fetching needs to be done here so should pq fail we stop the script. pq returns non-zero on invalid value or error. Since the slug is required. We need to make it fail here to halt and see what happened.
-            slug=$(pq get env.php slug)
-            
-            
-            # ---- versions ---- 
+      - name: Setup slug and config from env.php
+        id: setup-config
+        run: |
+          curl -L https://raw.githubusercontent.com/neblabs/pq/main/bin/install.sh | bash
 
-            # php
-            php_version_build=$(pq get env.php runtimes.php.build || true)
-            php_version_lint_source=$(pq get env.php runtimes.php.lint_source || true)
-            php_version_lint_build=$(pq get env.php runtimes.php.lint_build || true)
-            php_version_tests_e2e=$(pq get env.php runtimes.php.tests_e2e || true)
-            php_version_tests_php=$(pq get env.php runtimes.php.tests_php || true)
-            
-            # node
-            node_version_build=$(pq get env.php runtimes.node.build || true)
-            
-            
-            # ---- tests ---- 
-            tests_playwright=$(pq get env.php tests.playwright || true)
-            tests_php=$(pq get env.php tests.php || true)
-            tests_plugin_check=$(pq get env.php tests.plugin-check || true)
+          # ---- slug ----
+          # Do not add a fail guard.
+          # Fetching needs to be done here so should pq fail we stop the script. pq returns non-zero on invalid value or error. Since the slug is required. We need to make it fail here to halt and see what happened.
+          slug=$(pq get env.php slug)
 
-            
-            # === COMMIT === 
+          # ---- versions ----
 
-            echo "slug=$slug" >> "$GITHUB_OUTPUT"
-            echo "php_version_build=${php_version_build:-8.4}" >> "$GITHUB_OUTPUT"
-            echo "php_version_lint_source=${php_version_lint_source:-8.4}" >> "$GITHUB_OUTPUT"
-            echo "php_version_lint_build=${php_version_lint_build:-8.4}" >> "$GITHUB_OUTPUT"
-            echo "php_version_tests_e2e=${php_version_tests_e2e:-latest}" >> "$GITHUB_OUTPUT"
-            echo "php_version_tests_php=${php_version_tests_php:-latest}" >> "$GITHUB_OUTPUT"
-            echo "node_version_build=${node_version_build:-lts/*}" >> "$GITHUB_OUTPUT"
-            echo "tests_playwright=${tests_playwright:-true}" >> "$GITHUB_OUTPUT"
-            echo "tests_php=${tests_php:-true}" >> "$GITHUB_OUTPUT"
-            echo "tests_plugin_check=${tests_plugin_check:-true}" >> "$GITHUB_OUTPUT"
-    # ==============================================================================
-    #  Then only check for syntax errors on changed PHP files
-    # ==============================================================================    
-    check-php-changed-files:
-        name: Ensure changed PHP files are valid across all supported PHP versions.
-        needs: setup
+          # php
+          php_version_build=$(pq get env.php runtimes.php.build || true)
+          php_version_lint_source=$(pq get env.php runtimes.php.lint_source || true)
+          php_version_lint_build=$(pq get env.php runtimes.php.lint_build || true)
+          php_version_tests_e2e=$(pq get env.php runtimes.php.tests_e2e || true)
+          php_version_tests_php=$(pq get env.php runtimes.php.tests_php || true)
+
+          # node
+          node_version_build=$(pq get env.php runtimes.node.build || true)
+
+          # ---- tests ----
+          tests_playwright=$(pq get env.php tests.playwright || true)
+          tests_php=$(pq get env.php tests.php || true)
+          tests_plugin_check=$(pq get env.php tests.plugin-check || true)
+
+          # === COMMIT ===
+
+          echo "slug=$slug" >> "$GITHUB_OUTPUT"
+          echo "php_version_build=${php_version_build:-8.4}" >> "$GITHUB_OUTPUT"
+          echo "php_version_lint_source=${php_version_lint_source:-8.4}" >> "$GITHUB_OUTPUT"
+          echo "php_version_lint_build=${php_version_lint_build:-8.4}" >> "$GITHUB_OUTPUT"
+          echo "php_version_tests_e2e=${php_version_tests_e2e:-latest}" >> "$GITHUB_OUTPUT"
+          echo "php_version_tests_php=${php_version_tests_php:-latest}" >> "$GITHUB_OUTPUT"
+          echo "node_version_build=${node_version_build:-lts/*}" >> "$GITHUB_OUTPUT"
+          echo "tests_playwright=${tests_playwright:-true}" >> "$GITHUB_OUTPUT"
+          echo "tests_php=${tests_php:-true}" >> "$GITHUB_OUTPUT"
+          echo "tests_plugin_check=${tests_plugin_check:-true}" >> "$GITHUB_OUTPUT"
+
+  # ==============================================================================
+  #  2. Build plugin artifact
+  # ==============================================================================
+  build:
+    name: Build plugin artifact
+    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    needs: setup
+    permissions:
+      contents: write # for github-pages-deploy-action
+      actions: write
+    env:
+      ORG_REPO_TOKEN: ${{ secrets.ORG_REPO_TOKEN }}
+    outputs:
+      wpVersion: ${{ steps.set-versions.outputs.wpVersion }}
+      pluginVersion: ${{ steps.set-versions.outputs.pluginVersion }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # ==============================================================================
+      #  Make subversion available for the composer scripts that may need it, 
+      #  DO NOT REMOVE because there is one plugin of ours that relies on it. It's not a nice to have but a must have even though svn might not be explicitly used in this file.
+      # ==============================================================================
+      - name: Install Subversion
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y subversion
+
+      - name: Add ~/.local/bin to PATH
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install versions-finder
+        run: |
+          curl -L https://raw.githubusercontent.com/neblabs/versions-finder/main/install.sh | bash
+          command -v versions-finder
+
+      - name: Set WP and plugin versions to use
+        id: set-versions
+        run: |
+          echo "wpVersion=$(curl -s https://api.wordpress.org/core/version-check/1.7/ | jq -r '.offers[0].version')" >> "$GITHUB_OUTPUT"
+          echo "pluginVersion=$(versions-finder any --latest --output-strict-semver)" >> "$GITHUB_OUTPUT"
+
+      - name: Switch PHP for building
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: ${{ needs.setup.outputs.php_version_build }}
+          coverage: none
+
+      - name: Use Node.js for building the scripts
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.setup.outputs.node_version_build }}
+
+      - name: Install js deps
+        run: |
+          if composer | grep -q install-scripts-ci; then
+            composer run install-scripts-ci
+          fi
+
+      - name: Build js
+        run: |
+          if composer | grep -q build-scripts; then
+            composer run build-scripts
+          fi
+
+      - name: Use node lts for everything else
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Install PHP Dependencies with Composer
+        uses: ramsey/composer-install@4.0.0
+        with:
+          composer-options: "--optimize-autoloader"
+
+      - name: Run before edp build
+        run: |
+          if composer | grep -q pre-build; then
+            composer run pre-build
+          fi
+
+      - name: Run the edp builder
+        id: edp-build
+        run: |
+          rawOutput=$(composer run edp)
+          exitCode=$?
+
+          buildDir=$(echo "$rawOutput" | grep -E '\w+' | tail -n 1)
+
+          if [ $exitCode -ne 0 ] || [ -z "$buildDir" ]; then
+            echo "Error: EDP build failed with exit code $exitCode." >&2
+            echo "Output captured in stdout was: $rawOutput" >&2
+            exit 1
+          fi
+
+          if ! [ -d "$buildDir" ]; then
+            echo "$buildDir is not a dir" 1>&2
+            exit 1
+          fi
+
+          echo "buildDir=$buildDir" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy initial build to branch for inspecting
+        uses: JamesIves/github-pages-deploy-action@v4
+        with:
+          folder: ${{ steps.edp-build.outputs.buildDir }}
+          branch: build-preview-pr-initial-build-${{ github.event.number }}-${{ github.run_id }}
+
+      # Switch to PHP 8.4 since header/changelog tooling requires it
+      - name: Switch PHP for the tools
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Inject headers data
+        run: |
+          curl -L https://raw.githubusercontent.com/neblabs/header-injector/main/bin/install.sh | bash
+          command -v header-injector
+          set -e
+
+          header-injector inject "${{ steps.edp-build.outputs.buildDir }}" "${{ steps.edp-build.outputs.buildDir }}" "${{ steps.set-versions.outputs.wpVersion }}" --cleanup > /tmp/out.txt
+
+          echo "Exit code: $?"
+          echo "Bytes written: $(wc -c < /tmp/out.txt)"
+          echo header-injector inject output:
+          cat /tmp/out.txt
+
+          mapfile -t files < /tmp/out.txt
+          phpFile="${files[0]}"
+          readmeFile="${files[1]}"
+
+          header-injector validate "$phpFile" "$readmeFile" "${{ steps.set-versions.outputs.wpVersion }}" --git-source .
+
+      - name: Set up git-cliff
+        uses: kenji-miyake/setup-git-cliff@v1
+
+      - name: Inject changelog data
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          curl -L https://raw.githubusercontent.com/neblabs/wp-changelog-injector/main/install.sh | bash
+          command -v wp-changelog-injector
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            maybeLatest=--latest
+          fi
+
+          # maybeLatest must be unquoted so nothing is passed when unset.
+          bash -x wp-changelog-injector --readme "${{ steps.edp-build.outputs.buildDir }}"/readme.md $maybeLatest
+
+      - name: Deploy build output to dynamic preview branch
+        uses: JamesIves/github-pages-deploy-action@v4
+        with:
+          folder: ${{ steps.edp-build.outputs.buildDir }}
+          branch: build-preview-pr-${{ github.event.number }}-${{ github.run_id }}
+
+      - name: Upload built plugin staging artifact
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: plugin-build-staging
+          path: ${{ steps.edp-build.outputs.buildDir }}
+          include-hidden-files: true
+          retention-days: 1
+          if-no-files-found: error
+
+  # ==============================================================================
+  #  3a. Parallel Test: Lint changed source PHP files & entire build directory
+  # ==============================================================================
+  lint:
+    name: Lint PHP files (source & build)
+    needs: [setup, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo for changed source files
         if: needs.setup.outputs.has_php == 'true'
-        runs-on: ubuntu-latest
-        steps:
-            # ------------------------------------------------
-            #  setup...
-            # ------------------------------------------------
-            - uses: actions/checkout@v6
+        uses: actions/checkout@v6
 
-            # --------  set changed files --------
-            - name: Set changed PHP files
-              id: changed-php-files
-              uses: tj-actions/changed-files@v47.0.6
-              with: 
-                files: |
-                    **.php
-            # ------------------------------------------------
-            #  Install the php version for source linting
-            # ------------------------------------------------
-            - name: Switch PHP for linting the source files
-              uses: shivammathur/setup-php@2.37.2
-              with:
-                php-version: ${{ needs.setup.outputs.php_version_lint_source }}
-                coverage: none
-            # ------------------------------------------------
-            #  Run the actual lint checks!
-            # ------------------------------------------------
-            #- run: echo "${{ steps.changed-php-files.outputs.all_changed_files }}"
-            - name: Check changed files syntax
-              run: |
-                for file in ${{ steps.changed-php-files.outputs.all_changed_files }}; do
-                    [ -f "$file" ] && php -l "$file"
-                done
-    # ==============================================================================
-    #  PHPUnit Integration Tests (PHP 7.4)
-    # ==============================================================================
-    phpunit-tests:
-      name: Run PHPUnit Tests
-      needs: setup # do not check fo php file changes because what if we changed the phpunit.xml config or some other env var. better to be sure and phpunit tests are cheap anyway
-      permissions:
-        contents: write # so that we can deploy the preview branches
-        actions: write   # this so that we may cancel all runs on fail
-      if: needs.setup.outputs.tests_php == 'true'
-      runs-on: ubuntu-latest
-      env:
-        ORG_REPO_TOKEN: ${{ secrets.ORG_REPO_TOKEN }}
-      services:
-        mysql:
-          image: mariadb:10.11
-          env:
-            MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes'
-          ports:
-            - 3306:3306
-          options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=3
+      - name: Set changed PHP files
+        if: needs.setup.outputs.has_php == 'true'
+        id: changed-php-files
+        uses: tj-actions/changed-files@v47.0.6
+        with:
+          files: |
+            **.php
 
-      steps:
-        - uses: actions/checkout@v4
+      - name: Switch PHP for linting the source files
+        if: needs.setup.outputs.has_php == 'true'
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: ${{ needs.setup.outputs.php_version_lint_source }}
+          coverage: none
 
-        # -------------------------------------------------------------
-        # Boot PHP 85 for the pre-test hook. This is so that any tools (like global tools) can install using modern php.
-        # -------------------------------------------------------------
-        - name: Setup PHP 8.5 for Scoping
-          uses: shivammathur/setup-php@2.37.2
-          with:
-            php-version: '8.5'
-            coverage: none
+      - name: Check changed source files syntax
+        if: needs.setup.outputs.has_php == 'true'
+        run: |
+          for file in ${{ steps.changed-php-files.outputs.all_changed_files }}; do
+            [ -f "$file" ] && php -l "$file"
+          done
 
-        - name: Run before tests
-          run: |
-            if composer | grep -q pre-test; then
-              composer run pre-test
-            fi
-        # back to target for the tests runtime
-        - name: Setup PHP tests target
-          uses: shivammathur/setup-php@2.37.2
-          with:
-            php-version: ${{ needs.setup.outputs.php_version_tests_php }}
-            extensions: mysql, mysqli, pdo_mysql, mbstring, xml, curl
-            coverage: none
+      - name: Download built plugin artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: plugin-build-staging
+          path: /tmp/plugin-build
 
-        # bin/install-wp-tests.sh uses SVN to download wordpress-tests-lib
-        # (Ubuntu runners no longer include subversion by default)
-        - name: Install Subversion
-          run: |
-            sudo apt-get update -q
-            sudo apt-get install -y subversion
+      - name: Switch PHP for linting the build dir
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: ${{ needs.setup.outputs.php_version_lint_build }}
+          coverage: none
 
-        - name: Make install script executable
-          run: chmod +x bin/install-wp-tests.sh
-        
-          # run the installation script
-        - name: Install WP Test Suite & PHPUnit Dependencies
-          run: composer run test:install
-
-        - name: Deploy before phpunit tests dir for preview
-          uses: JamesIves/github-pages-deploy-action@v4
-          if: env.BEFORE_TESTS_PREVIEW_DIR != ''
-          with:
-            folder: ${{ env.BEFORE_TESTS_PREVIEW_DIR }}
-            branch: build-preview-pr-before-phpunit-${{ github.event.number }}-${{ github.run_id }}
-
-        # just before running the tests, after all the env is settled!
-        - name: Right before running PHPUnit
-          run: |
-            if composer | grep -q test:ci:before; then
-              composer run test:ci:before
-            fi
-        # Now for the actual meat: run the tests!
-        - name: Run PHPUnit
-          run: |
-            composer run test:ci
-        # and right after
-        - name: Right after running PHPUnit
-          run: |
-            if composer | grep -q test:ci:after; then
-              composer run test:ci:after
-            fi
-    # ==============================================================================
-    #  Now lets build the initial artifact, without compiling js 
-    # ==============================================================================
-    initial-build:
-      timeout-minutes: 25 # 25 max for this job. no more. good luck.
-      runs-on: ubuntu-latest
-      permissions:
-        contents: write  # for github-pages-deploy-action
-        actions: write
-      needs: [setup, check-php-changed-files]
-      if: always() && (needs.check-php-changed-files.result == 'success' || needs.check-php-changed-files.result == 'skipped')
-      env:
-        ORG_REPO_TOKEN: ${{ secrets.ORG_REPO_TOKEN }}
-      steps:
-        # ==============================================================================
-        #  Setup the env...
-        # ==============================================================================
-        - uses: actions/checkout@v4
-          with:
-            fetch-depth: 0
-
-        # ==============================================================================
-        #  Make subversion available for the composer scripts that may need it, since it is expected to be used since this is a workflow for wp plugins.
-        #  DO NOT REMOVE because there is one plugin of ours that relies on it. It's not a nice to have but a must have even though it is not svn might not be explicitly used in this file.
-        # ==============================================================================
-        - name: Install Subversion
-          run: |
-            sudo apt-get update -q
-            sudo apt-get install -y subversion
-
-        # --------  add the local bin to path --------
-        - name: Add ~/.local/bin to the path PATH, used by some deps bellow
-          run: echo "$HOME/.local/bin" >> $GITHUB_PATH
-        
-        # --------  Install versions finder, this is used by: header-injector and the set-versions step. --------
-        - name: Install versions-finder
-          run: |
-            curl -L https://raw.githubusercontent.com/neblabs/versions-finder/main/install.sh | bash
-            # fails if not found
-            command -v versions-finder
-
-        # --------  set wp and plugin versions to use (latest) --------
-        - name: Set WP and plugin versions to use
-          id: set-versions
-          run: |
-            echo "wpVersion=$(curl -s https://api.wordpress.org/core/version-check/1.7/ | jq -r '.offers[0].version')" >> $GITHUB_OUTPUT
-            echo "pluginVersion=$(versions-finder any --latest --output-strict-semver)" >> $GITHUB_OUTPUT
-        # ------------------------------------------------
-        #  Switch to target PHP version for building
-        # ------------------------------------------------
-        - name: Switch PHP for building
-          uses: shivammathur/setup-php@2.37.2
-          with:
-            php-version: ${{ needs.setup.outputs.php_version_build }}
-            coverage: none
-        # ------------------------------------------------
-        #  Use the specified node version for building
-        # ------------------------------------------------
-        - name: Use Node.js for building the scripts
-          uses: actions/setup-node@v4
-          with:
-            node-version: ${{ needs.setup.outputs.node_version_build }}
-        # ------------------------------------------------
-        #  lets build the js
-        # ------------------------------------------------
-        - name: Install js deps
-          run: |
-            if composer | grep -q install-scripts-ci; then
-              composer run install-scripts-ci
-            fi
-        
-        - name: Build js
-          run: |
-            if composer | grep -q build-scripts; then
-              composer run build-scripts
-            fi
-        # ------------------------------------------------
-        #  All right back to node 20.
-        # ------------------------------------------------
-        - name: Use node lts for everything else
-          uses: actions/setup-node@v4
-          with:
-            node-version: lts/*
-        # ------------------------------------------------
-        #  Install the composer deps before running the builder
-        # ------------------------------------------------
-        - name: Install PHP Dependencies with Composer
-          uses: ramsey/composer-install@4.0.0
-          with:
-            composer-options: "--optimize-autoloader"
-        # ------------------------------------------------
-        #  create base initial build, lacks some transformations
-        # ------------------------------------------------
-        - name: Run before edp build
-          run: |
-            if composer | grep -q pre-build; then
-              composer run pre-build
-            fi
-        - name: Run the edp builder
-          id: edp-build
-          run: |
-            rawOutput=$(composer run edp)
-            exitCode=$?
-
-            # Get the last line which should be the dir. This ignores any prev output for when the build script generated more output than wanted (eg warnings or multi-line stdout from the command). The last non whitespace line should be the one with the dir
-            buildDir=$(echo "$rawOutput" | grep -E '\w+' | tail -n 1)
-
-            if [ $exitCode -ne 0 ] || [ -z "$buildDir" ]; then
-              echo "Error: EDP build failed with exit code $exitCode." >&2
-              echo "Output captured in stdout was: $rawOutput" >&2
-              exit 1
-            fi
-
-            if ! [ -d "$buildDir" ]; then 
-              echo "$buildDir" is not a dir 1>&2
-              exit 1
-            fi
-
-            echo "buildDir=$buildDir" >> "$GITHUB_OUTPUT"        
-        - name: Deploy inital build to branch for inspecting 
-          uses: JamesIves/github-pages-deploy-action@v4
-          with:
-            folder: ${{ steps.edp-build.outputs.buildDir }}
-            branch: build-preview-pr-initial-build-${{ github.event.number }}-${{ github.run_id }}
-        # ------------------------------------------------
-        #  Switch to PHP 84 since these tools require that
-        # ------------------------------------------------
-        - name: Switch PHP for the tools
-          uses: shivammathur/setup-php@2.37.2
-          with:
-            php-version: '8.4'
-            coverage: none
-        # ------------------------------------------------
-        #  Inject the headers into the build
-        # ------------------------------------------------
-        - name: Inject headers data
-          run: |
-            curl -L https://raw.githubusercontent.com/neblabs/header-injector/main/bin/install.sh | bash
-            # fails if not found
-            command -v header-injector
-            set -e
-
-            header-injector inject "${{ steps.edp-build.outputs.buildDir }}" "${{ steps.edp-build.outputs.buildDir }}" "${{ steps.set-versions.outputs.wpVersion }}" --cleanup > /tmp/out.txt
-
-            echo "Exit code: $?"
-            echo "Bytes written: $(wc -c < /tmp/out.txt)"
-            echo header-injector inject output:
-            cat /tmp/out.txt
-
-            mapfile -t files < /tmp/out.txt
-
-            phpFile="${files[0]}"
-            readmeFile="${files[1]}"
-            
-            
-            #validate it
-            header-injector validate "$phpFile" "$readmeFile" "${{ steps.set-versions.outputs.wpVersion }}" --git-source .
-        
-        # ------------------------------------------------
-        #  Now for the changelog
-        # ------------------------------------------------
-        # --------  lets setup git cliff here so that if something failed earlier we are not wasting extra time. --------
-        - name: Set up git-cliff
-          uses: kenji-miyake/setup-git-cliff@v1
-
-        - name: Inject changelog data
-          env: 
-            EVENT_NAME: ${{ github.event_name }}
-          run: |
-            curl -L https://raw.githubusercontent.com/neblabs/wp-changelog-injector/main/install.sh | bash
-            
-            # fails if not found
-            command -v wp-changelog-injector
-
-            # on pull request get the changelog from the latest tag instead of the previous which is for on tags push.
-            if [ "$EVENT_NAME" = "pull_request" ]; then
-              # this flag is passed to wp-changelog-injector
-              maybeLatest=--latest
-            fi
-
-            # updated to new version
-            bash -x wp-changelog-injector --readme "${{ steps.edp-build.outputs.buildDir }}"/readme.md $maybeLatest # maybeLatest must be unquoted so that nothing is passed. doing "$maybeLatest" will pass a literal empty string when this isn't set. and this is a bool option so we ain't want to pass it when unset.
-            
-        # ------------------------------------------------
-        #  Save it to a new tmp branch for testing 
-        # ------------------------------------------------
-        - name: Deploy build output to dynamic preview branch
-          uses: JamesIves/github-pages-deploy-action@v4
-          with:
-            folder: ${{ steps.edp-build.outputs.buildDir }}
-            branch: build-preview-pr-${{ github.event.number }}-${{ github.run_id }}
-        # ------------------------------------------------
-        #  Switch to target PHP version for linting
-        # ------------------------------------------------
-        - name: Switch PHP for linting
-          uses: shivammathur/setup-php@2.37.2
-          with:
-            php-version: ${{ needs.setup.outputs.php_version_lint_build }}
-            coverage: none
-        # --------  We have to lint all files even those we don't own because the wp repo will reject them on svn commit if they have linting errors so yeah better early than later --------
-        - name: "Lint PHP files in build dir"
-          run: |
-            echo "::group::linting EVERY SINGLE php file in the build"
-            lintOutput=$(mktemp)
-            if ! find ${{ steps.edp-build.outputs.buildDir }} -name '*.php' -print0 | xargs -0 -n1 -P4 php -l > "$lintOutput" 2>&1; then
-              echo "PHP lint failed -- see errors below:"
-              grep -v "No syntax errors detected" "$lintOutput"
-              rm -f "$lintOutput"
-              exit 1
-            fi
+      - name: Lint PHP files in build dir
+        run: |
+          echo "::group::linting EVERY SINGLE php file in the build"
+          lintOutput=$(mktemp)
+          if ! find /tmp/plugin-build -name '*.php' -print0 | xargs -0 -n1 -P4 php -l > "$lintOutput" 2>&1; then
+            echo "PHP lint failed -- see errors below:"
+            grep -v "No syntax errors detected" "$lintOutput"
             rm -f "$lintOutput"
-            echo "Lint OK."
-            echo "::endgroup::"
-        # ------------------------------------------------
-        #  Switch to target PHP version for testing
-        # ------------------------------------------------
-        - name: Switch PHP for testing
-          uses: shivammathur/setup-php@2.37.2
-          with:
-            php-version: ${{ needs.setup.outputs.php_version_tests_e2e }}
-            coverage: none
-        # ------------------------------------------------
-        #  Now the plugin check tests
-        # ------------------------------------------------
-        - name: Create wp-env config overrides
-          run: |
-            phpVersion="$(php -r 'echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION;')"
+            exit 1
+          fi
+          rm -f "$lintOutput"
+          echo "Lint OK."
+          echo "::endgroup::"
 
-            plugins_json="[]"
-            if composer | grep -q wp-env-plugin-check-json-deps; then
-              echo "running composer: wp-env-plugin-check-json-deps"
+  # ==============================================================================
+  #  3b. Parallel Test: WordPress Plugin Check (bare php -S + MariaDB + WP-CLI)
+  # ==============================================================================
+  plugin-check:
+    name: Run WordPress Plugin Check
+    needs: [setup, build]
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mariadb:10.11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes'
+          MARIADB_DATABASE: wordpress
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=3
+    steps:
+      - uses: actions/checkout@v4
 
-              plugins_json=$(composer run --no-ansi wp-env-plugin-check-json-deps 2>/dev/null \
-                | sed -e 's/\r//g' -e '/^[[:space:]]*$/d' \
-                | jq -R . | jq -s -c .)
+      - name: Setup PHP 8.4 for pq
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Resolve E2E dependencies via pq
+        env:
+          IS_E2E: 'yes'
+          ORG_REPO_TOKEN: ${{ secrets.ORG_REPO_TOKEN }}
+        run: |
+          curl -L https://raw.githubusercontent.com/neblabs/pq/main/bin/install.sh | bash
+          envFiles=(env.php)
+          [ -f env.ci.php ] && envFiles+=(env.ci.php)
+
+          # dependencies here refers to the 'dependencies' top level key in env.php
+          pq get "${envFiles[@]}" dependencies > /tmp/deps.txt || true
+
+      - name: Switch PHP for testing
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: ${{ needs.setup.outputs.php_version_tests_e2e }}
+          extensions: mysql, mysqli, pdo_mysql, mbstring, xml, curl, zip, gd, intl
+          ini-values: memory_limit=512M
+          coverage: none
+
+      - name: Cache WP-CLI downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.wp-cli/cache
+          key: wp-cli-cache-${{ runner.os }}-wp-${{ needs.build.outputs.wpVersion }}
+          restore-keys: |
+            wp-cli-cache-${{ runner.os }}-wp-
+
+      - name: Install WP-CLI
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -sSL -o "$HOME/.local/bin/wp" https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+          chmod +x "$HOME/.local/bin/wp"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download WordPress Core and configure DB
+        run: |
+          mkdir -p /tmp/wp
+          wp core download --version="${{ needs.build.outputs.wpVersion }}" --path=/tmp/wp
+
+          wp config create \
+            --path=/tmp/wp \
+            --dbname=wordpress \
+            --dbuser=root \
+            --dbpass="" \
+            --dbhost=127.0.0.1 \
+            --extra-php <<'PHP'
+          define( 'WP_DEBUG', true );
+          define( 'WP_DEBUG_DISPLAY', false );
+          define( 'WP_DEBUG_LOG', true );
+          PHP
+
+          wp core install \
+            --path=/tmp/wp \
+            --url="http://127.0.0.1:8888" \
+            --title="Test Site" \
+            --admin_user=admin \
+            --admin_password=password \
+            --admin_email=admin@example.com \
+            --skip-email
+
+          wp rewrite structure '/%postname%/' --path=/tmp/wp
+
+      - name: Download built plugin artifact into WordPress
+        uses: actions/download-artifact@v8
+        with:
+          name: plugin-build-staging
+          path: /tmp/wp/wp-content/plugins/${{ needs.setup.outputs.slug }}
+
+      - name: Install deps, Plugin Check, and activate target plugin
+        env:
+          PLUGIN_SLUG: ${{ needs.setup.outputs.slug }}
+        run: |
+          wp plugin install plugin-check --activate --path=/tmp/wp
+
+          while IFS= read -r dep; do
+            [ -z "$dep" ] && continue
+            [ "$dep" = "plugin-check" ] && continue
+            if [ -d "$dep" ]; then
+              depName=$(basename "$dep")
+              cp -r "$dep" "/tmp/wp/wp-content/plugins/$depName"
+              wp plugin activate "$depName" --path=/tmp/wp
+            else
+              wp plugin install "$dep" --activate --path=/tmp/wp
             fi
+          done < /tmp/deps.txt
 
-            cat << EOF > .wp-env.override.json
-            {
-              "core": "https://wordpress.org/wordpress-${{ steps.set-versions.outputs.wpVersion }}.zip",
-              "phpVersion": "$phpVersion",
-              "plugins": ${plugins_json:-[]},
-              "config": {
-                "WP_DEBUG": true,
-                "WP_DEBUG_DISPLAY": false,
-                "WP_DEBUG_LOG": true
+          wp plugin activate "$PLUGIN_SLUG" --path=/tmp/wp
+
+      - name: Start bare php -S server for runtime checks
+        run: |
+          # cores should be taken from the os i think not hardcoded here.
+          PHP_CLI_SERVER_WORKERS=4 nohup php -S 127.0.0.1:8888 -t /tmp/wp > /tmp/php-server.log 2>&1 < /dev/null &
+          curl -sf --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:8888 > /dev/null
+
+      - name: Run WP Plugin Check
+        env:
+          PLUGIN_SLUG: ${{ needs.setup.outputs.slug }}
+          RUN_FULL_CHECK: ${{ needs.setup.outputs.tests_plugin_check }}
+        run: |
+          cd /tmp/wp
+
+          extraArgs=(--ignore-codes=stable_tag_mismatch)
+          if [ "$RUN_FULL_CHECK" = "false" ]; then
+            extraArgs+=(--ignore-errors --ignore-warnings --checks=file_type)
+          fi
+
+          set +e
+          wp plugin check "$PLUGIN_SLUG" \
+            --format=json \
+            --require=./wp-content/plugins/plugin-check/cli.php \
+            "${extraArgs[@]}" > /tmp/plugin-check-results.txt 2> /tmp/plugin-check-stderr.txt
+          cmdExit=$?
+          set -e
+
+          echo "::group::Plugin Check Raw Output"
+          cat /tmp/plugin-check-results.txt
+          cat /tmp/plugin-check-stderr.txt >&2
+          echo "::endgroup::"
+
+          php -r '
+          $raw = file_get_contents("/tmp/plugin-check-results.txt");
+          $stderr = trim(file_get_contents("/tmp/plugin-check-stderr.txt"));
+          $cmdExit = (int) $argv[1];
+          $runFull = $argv[2] !== "false";
+
+          $lines = preg_split("/\r?\n/", trim($raw));
+          $currentFile = "";
+          $buffer = "";
+          $errors = 0;
+          $warnings = 0;
+          $parsedAny = false;
+
+          foreach ($lines as $line) {
+              if ($line === "") {
+                  continue;
               }
-            }
-            EOF
+              if (strpos($line, "FILE: ") === 0) {
+                  $currentFile = trim(substr($line, 6));
+                  $buffer = "";
+                  continue;
+              }
+              $buffer .= $line . "\n";
+              $decoded = json_decode($buffer, true);
+              if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                  $parsedAny = true;
+                  $buffer = "";
+                  foreach ($decoded as $item) {
+                      $type = strtoupper($item["type"] ?? "ERROR");
+                      $code = $item["code"] ?? "unknown";
+                      $msg = str_replace(["\r", "\n"], " ", $item["message"] ?? "");
+                      $ln = (int) ($item["line"] ?? 1);
+                      $col = (int) ($item["column"] ?? 1);
+                      $fileProp = $currentFile !== "" ? "file={$currentFile}," : "";
+                      if ($type === "ERROR") {
+                          $errors++;
+                          echo "::error {$fileProp}line={$ln},col={$col}::[{$code}] {$msg}\n";
+                      } else {
+                          $warnings++;
+                          echo "::warning {$fileProp}line={$ln},col={$col}::[{$code}] {$msg}\n";
+                      }
+                  }
+              }
+          }
 
-            echo "::group::Generated .wp-env.override.json"
-            cat .wp-env.override.json
-            echo "::endgroup::"
+          if ($cmdExit !== 0 && !$parsedAny && trim($raw) === "") {
+              fwrite(STDERR, "Plugin Check command failed with exit code {$cmdExit}: {$stderr}\n");
+              exit($cmdExit);
+          }
 
-        - name: Cache wp-env assets by WP version
-          uses: actions/cache@v4
-          with:
-            path: ~/.wp-env
-            key: wp-env-${{ runner.os }}-wp-${{ steps.set-versions.outputs.wpVersion }}
-            restore-keys: |
-              wp-env-${{ runner.os }}-wp-
+          echo "Plugin Check complete: {$errors} error(s), {$warnings} warning(s).\n";
+          if ($runFull && $errors > 0) {
+              exit(1);
+          }
+          ' "$cmdExit" "$RUN_FULL_CHECK"
 
-        - name: Run plugin check
-          uses: wordpress/plugin-check-action@v1
-          env:
-            WP_ENV_PHP_VERSION: '8.5' # tmp 85 to see if the new 86 fails
-          with:
-            repo-token: ${{ github.token }}
-            build-dir: ${{ steps.edp-build.outputs.buildDir }}
-            slug: ${{ needs.setup.outputs.slug }}
-            ignore-errors: ${{ needs.setup.outputs.tests_plugin_check == 'false' && 'true' || 'false' }}
-            ignore-warnings: ${{ needs.setup.outputs.tests_plugin_check == 'false' && 'true' || 'false' }}
-            checks: ${{ needs.setup.outputs.tests_plugin_check == 'false' && 'file_type' || '' }}
-            ignore-codes: |
-              stable_tag_mismatch
+      - name: Upload plugin check results
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: plugin-check-results
+          path: /tmp/plugin-check-results.txt
+          retention-days: 7
 
-        # ------------------------------------------------
-        #  Finally run the e2e smoke tests and we're done
-        # ------------------------------------------------
-        # --------  but before that, lets make sure the ports are working as expected --------
-        - name: Extract wp env url and check network for playwright tests
-          id: wp-env-network
-          run: |
-            # Restrict lookup strictly to wp-env's CLI container
-            CLI_CONTAINER=$(docker ps -q \
-              --filter "label=com.docker.compose.service=cli" \
-              --filter "name=wp-env")
+      - name: Dump WordPress & PHP server logs on failure
+        if: failure()
+        run: |
+          echo "=== wp-content/debug.log ==="
+          cat /tmp/wp/wp-content/debug.log 2>/dev/null || echo "no debug.log found"
+          echo "=== /tmp/php-server.log ==="
+          cat /tmp/php-server.log 2>/dev/null || echo "no php-server.log found"
 
-            if [ -z "$CLI_CONTAINER" ]; then
-              echo "ERROR: Could not find wp-env CLI container" >&2
-              exit 1
+  # ==============================================================================
+  #  3c. Parallel Test: PHPUnit Integration Tests
+  # ==============================================================================
+  phpunit-tests:
+    name: Run PHPUnit Tests
+    needs: [setup, build]
+    permissions:
+      contents: write # so that we can deploy the preview branches
+      actions: write  # so that we may cancel all runs on fail
+    if: needs.setup.outputs.tests_php == 'true'
+    runs-on: ubuntu-latest
+    env:
+      IS_PHPUNIT: 'yes'
+      ORG_REPO_TOKEN: ${{ secrets.ORG_REPO_TOKEN }}
+    services:
+      mysql:
+        image: mariadb:10.11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes'
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=3
+    steps:
+      - uses: actions/checkout@v4
+
+      # Boot PHP 8.5 for the pre-test hook so global tools can install using modern PHP.
+      - name: Setup PHP 8.5 for Scoping
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: '8.5'
+          coverage: none
+
+      - name: Run before tests
+        run: |
+          if composer | grep -q pre-test; then
+            composer run pre-test
+          fi
+
+      - name: Setup PHP tests target
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: ${{ needs.setup.outputs.php_version_tests_php }}
+          extensions: mysql, mysqli, pdo_mysql, mbstring, xml, curl
+          coverage: none
+
+      # bin/install-wp-tests.sh uses SVN to download wordpress-tests-lib
+      - name: Install Subversion
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y subversion
+
+      - name: Make install script executable
+        run: chmod +x bin/install-wp-tests.sh
+
+      - name: Install WP Test Suite & PHPUnit Dependencies
+        run: composer run test:install
+
+      - name: Right before running PHPUnit
+        run: |
+          if composer | grep -q test:ci:before; then
+            composer run test:ci:before
+          fi
+
+      - name: Run PHPUnit
+        run: composer run test:ci
+
+      - name: Right after running PHPUnit
+        run: |
+          if composer | grep -q test:ci:after; then
+            composer run test:ci:after
+          fi
+
+  # ==============================================================================
+  #  3d. Parallel Test: Playwright E2E Smoke Tests (bare php -S + MariaDB)
+  # ==============================================================================
+  playwright-tests:
+    name: Run Playwright E2E Tests
+    needs: [setup, build]
+    if: needs.setup.outputs.tests_playwright == 'true'
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mariadb:10.11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes'
+          MARIADB_DATABASE: wordpress
+        ports:
+          - 3306:3306
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP 8.4 for pq
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Resolve E2E dependencies via pq
+        env:
+          IS_E2E: 'yes'
+          ORG_REPO_TOKEN: ${{ secrets.ORG_REPO_TOKEN }}
+        run: |
+          curl -L https://raw.githubusercontent.com/neblabs/pq/main/bin/install.sh | bash
+          envFiles=(env.php)
+          [ -f env.ci.php ] && envFiles+=(env.ci.php)
+
+          # dependencies here refers to the 'dependencies' top level key in env.php
+          pq get "${envFiles[@]}" dependencies > /tmp/deps.txt || true
+
+      - name: Switch PHP for testing
+        uses: shivammathur/setup-php@2.37.2
+        with:
+          php-version: ${{ needs.setup.outputs.php_version_tests_e2e }}
+          extensions: mysql, mysqli, pdo_mysql, mbstring, xml, curl, zip, gd, intl
+          ini-values: memory_limit=512M
+          coverage: none
+
+      - name: Cache WP-CLI downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.wp-cli/cache
+          key: wp-cli-cache-${{ runner.os }}-wp-${{ needs.build.outputs.wpVersion }}
+          restore-keys: |
+            wp-cli-cache-${{ runner.os }}-wp-
+
+      - name: Install WP-CLI
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -sSL -o "$HOME/.local/bin/wp" https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+          chmod +x "$HOME/.local/bin/wp"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download WordPress Core and configure DB
+        run: |
+          mkdir -p /tmp/wp
+          wp core download --version="${{ needs.build.outputs.wpVersion }}" --path=/tmp/wp
+
+          wp config create \
+            --path=/tmp/wp \
+            --dbname=wordpress \
+            --dbuser=root \
+            --dbpass="" \
+            --dbhost=127.0.0.1 \
+            --extra-php <<'PHP'
+          define( 'WP_DEBUG', true );
+          define( 'WP_DEBUG_DISPLAY', false );
+          define( 'WP_DEBUG_LOG', true );
+          PHP
+
+          wp core install \
+            --path=/tmp/wp \
+            --url="http://127.0.0.1:8888" \
+            --title="Test Site" \
+            --admin_user=admin \
+            --admin_password=password \
+            --admin_email=admin@example.com \
+            --skip-email
+
+          wp rewrite structure '/%postname%/' --path=/tmp/wp
+
+      - name: Download built plugin artifact into WordPress
+        uses: actions/download-artifact@v8
+        with:
+          name: plugin-build-staging
+          path: /tmp/wp/wp-content/plugins/${{ needs.setup.outputs.slug }}
+
+      - name: Install deps and activate target plugin
+        env:
+          PLUGIN_SLUG: ${{ needs.setup.outputs.slug }}
+        run: |
+          while IFS= read -r dep; do
+            [ -z "$dep" ] && continue
+            if [ -d "$dep" ]; then
+              depName=$(basename "$dep")
+              cp -r "$dep" "/tmp/wp/wp-content/plugins/$depName"
+              wp plugin activate "$depName" --path=/tmp/wp
+            else
+              wp plugin install "$dep" --activate --path=/tmp/wp
             fi
+          done < /tmp/deps.txt
 
-            # Fetch siteurl directly from the DB
-            wpBaseURL=$(docker exec "$CLI_CONTAINER" wp option get siteurl)
+          wp plugin activate "$PLUGIN_SLUG" --path=/tmp/wp
 
-            if [ -z "$wpBaseURL" ]; then
-              echo "ERROR: Failed to retrieve siteurl from WP-CLI" >&2
-              exit 1
-            fi
-            
-            # Export WP_BASE_URL for Playwright and all subsequent steps
-            echo "WP_BASE_URL=$wpBaseURL" >> $GITHUB_OUTPUT
+      - name: Start bare php -S WordPress server and verify health
+        run: |
+          PHP_CLI_SERVER_WORKERS=4 nohup php -S 127.0.0.1:8888 -t /tmp/wp > /tmp/php-server.log 2>&1 < /dev/null &
+          curl -I --fail --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:8888
 
-            echo using WP_BASE_URL = "$wpBaseURL"
-            echo "=== Container & Port Mappings ==="
-            dockerPorts=$(docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}")
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
 
-            echo "Docker ports"
-            cat <<<"$dockerPorts"
+      - name: Install dependencies
+        run: npm ci --no-audit
 
-            echo "=== WordPress Port Health Check ==="
-            curl -I --fail --connect-timeout 5 "$wpBaseURL" || { echo "wp base url: $wpBaseURL unreachable" 1>&2; exit 1; }
-            curl -I --fail --connect-timeout 5 http://localhost:$WP_PORT || { echo "localhost (IPv6) unreachable" 1>&2; }
-        # --------  now wp-env already sets up node but lets use this here for explicitness sake --------
-        - uses: actions/setup-node@v6
-          with:
-            node-version: lts/*
-            
-        - name: Install dependencies
-          run: npm ci --no-audit
+      - name: Install Playwright Browsers
+        run: npx playwright install chrome
 
-        - name: Install Playwright Browsers
-          if: needs.setup.outputs.tests_playwright == 'true'
-          run: npx playwright install chrome
+      - name: Run Playwright tests
+        timeout-minutes: 15
+        run: npx playwright test e2e --reporter=list,github --retries=1
+        env:
+          WP_BASE_URL: http://127.0.0.1:8888
+          PLUGIN_VERSION: ${{ needs.build.outputs.pluginVersion }}
+          PLUGIN_SLUG: ${{ needs.setup.outputs.slug }}
+          DEBUG: pw:api
 
-        - name: Run Playwright tests
-          if: needs.setup.outputs.tests_playwright == 'true'
-          # at the github-level, might increase when tests grow... ... and that time is now. Increasing it to 15.
-          timeout-minutes: 15
-          run: npx playwright test e2e --reporter=list,github --retries=1
-          env:
-            WP_BASE_URL: ${{ steps.wp-env-network.outputs.WP_BASE_URL }}
-            PLUGIN_VERSION: ${{ steps.set-versions.outputs.pluginVersion }}
-            PLUGIN_SLUG: ${{ needs.setup.outputs.slug }} # the plugin-check action overrides this to use the buildDir. we need to set it explicitly here.
-            DEBUG: pw:api
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 30
 
-        # ------------------------------------------------
-        #  so now lets build the artifact if the build succeeded.
-        # ------------------------------------------------
-        - name: Upload the Built Plugin Artifact on Success
-          if: ${{ inputs.upload-build && !failure() }}
-          uses: actions/upload-artifact@v7.0.1
-          with:
-            name: plugin-build
-            path: ${{ steps.edp-build.outputs.buildDir }}
-            retention-days: 3
-            if-no-files-found: error
+      - name: Upload test artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results/
+          retention-days: 14
 
-        - uses: actions/upload-artifact@v4
-          if: ${{ !cancelled() }}
-          with:
-            name: playwright-report
-            path: playwright-report/
-            retention-days: 30
-        - name: Upload test artifacts
-          if: ${{ !cancelled() }}
-          uses: actions/upload-artifact@v4
-          with:
-            name: test-results
-            path: test-results/
-            retention-days: 14
-        - name: Dump WordPress debug log on failure
-          if: failure()
-          run: |
-            CLI_CONTAINER=$(docker ps -q \
-              --filter "label=com.docker.compose.service=cli" \
-              --filter "name=wp-env")
+      - name: Dump WordPress & PHP server logs on failure
+        if: failure()
+        run: |
+          echo "=== wp-content/debug.log ==="
+          cat /tmp/wp/wp-content/debug.log 2>/dev/null || echo "no debug.log found"
+          echo "=== /tmp/php-server.log ==="
+          cat /tmp/php-server.log 2>/dev/null || echo "no php-server.log found"
 
-            if [ -z "$CLI_CONTAINER" ]; then
-              echo "CLI container not found" >&2
-              exit 0
-            fi
+  # ==============================================================================
+  #  4. Publish final artifact ONLY when all tests pass and upload-build is true
+  # ==============================================================================
+  publish-build:
+    name: Publish final build artifact
+    needs: [setup, build, lint, plugin-check, phpunit-tests, playwright-tests]
+    if: >-
+      ${{
+        always() &&
+        inputs.upload-build &&
+        needs.setup.result == 'success' &&
+        needs.build.result == 'success' &&
+        (needs.lint.result == 'success' || needs.lint.result == 'skipped') &&
+        (needs.plugin-check.result == 'success' || needs.plugin-check.result == 'skipped') &&
+        (needs.phpunit-tests.result == 'success' || needs.phpunit-tests.result == 'skipped') &&
+        (needs.playwright-tests.result == 'success' || needs.playwright-tests.result == 'skipped')
+      }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download staging build artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: plugin-build-staging
+          path: /tmp/plugin-build
 
-            echo "=== wp-content/debug.log ==="
-            docker exec "$CLI_CONTAINER" cat wp-content/debug.log 2>/dev/null || echo "no debug.log found"
+      - name: Upload the Built Plugin Artifact on Success
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: plugin-build
+          path: /tmp/plugin-build
+          include-hidden-files: true
+          retention-days: 3
+          if-no-files-found: error
