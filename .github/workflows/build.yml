@@ -115,7 +115,7 @@ jobs:
           fetch-depth: 0
 
       # ==============================================================================
-      #  Make subversion available for the composer scripts that may need it, 
+      #  Make subversion available for the composer scripts that may need it,
       #  DO NOT REMOVE because there is one plugin of ours that relies on it. It's not a nice to have but a must have even though svn might not be explicitly used in this file.
       # ==============================================================================
       - name: Install Subversion
@@ -322,28 +322,31 @@ jobs:
           echo "::endgroup::"
 
   # ==============================================================================
-  #  3b. Parallel Test: WordPress Plugin Check (bare php -S + MariaDB + WP-CLI)
+  #  3b. Parallel Test: WordPress Plugin Check (bare php -S + preinstalled MySQL + WP-CLI)
   # ==============================================================================
   plugin-check:
     name: Run WordPress Plugin Check
     needs: [setup, build]
     runs-on: ubuntu-latest
-    services:
-      mysql:
-        image: mariadb:10.11
-        env:
-          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes'
-          MARIADB_DATABASE: wordpress
-        ports:
-          - 3306:3306
-        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=3
     steps:
       - uses: actions/checkout@v4
+
+      - name: Start preinstalled MySQL and create DB
+        run: |
+          sudo systemctl start mysql.service
+          mysql -uroot -proot -e "
+            CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY 'root';
+            GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION;
+            CREATE DATABASE IF NOT EXISTS wordpress;
+            FLUSH PRIVILEGES;
+          "
 
       - name: Setup PHP 8.4 for pq
         uses: shivammathur/setup-php@2.37.2
         with:
           php-version: '8.4'
+          extensions: mysql, mysqli, pdo_mysql, mbstring, xml, curl, zip, gd, intl
+          ini-values: memory_limit=512M
           coverage: none
 
       - name: Resolve E2E dependencies via pq
@@ -355,10 +358,15 @@ jobs:
           envFiles=(env.php)
           [ -f env.ci.php ] && envFiles+=(env.ci.php)
 
+          depsOut="$(pq get "${envFiles[@]}" dependencies || true)"
+
+          echo "deps output"
+          echo "$depsOut"
           # dependencies here refers to the 'dependencies' top level key in env.php
-          pq get "${envFiles[@]}" dependencies > /tmp/deps.txt || true
+          echo "$depsOut" > /tmp/deps.txt || true
 
       - name: Switch PHP for testing
+        if: needs.setup.outputs.php_version_tests_e2e != '8.4'
         uses: shivammathur/setup-php@2.37.2
         with:
           php-version: ${{ needs.setup.outputs.php_version_tests_e2e }}
@@ -370,8 +378,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.wp-cli/cache
-          key: wp-cli-cache-${{ runner.os }}-wp-${{ needs.build.outputs.wpVersion }}
+          key: wp-cli-cache-${{ runner.os }}-wp-${{ needs.build.outputs.wpVersion }}-${{ hashFiles('env.php', 'env.ci.php') }}
           restore-keys: |
+            wp-cli-cache-${{ runner.os }}-wp-${{ needs.build.outputs.wpVersion }}-
             wp-cli-cache-${{ runner.os }}-wp-
 
       - name: Install WP-CLI
@@ -390,7 +399,7 @@ jobs:
             --path=/tmp/wp \
             --dbname=wordpress \
             --dbuser=root \
-            --dbpass="" \
+            --dbpass="root" \
             --dbhost=127.0.0.1 \
             --extra-php <<'PHP'
           define( 'WP_DEBUG', true );
@@ -437,8 +446,9 @@ jobs:
 
       - name: Start bare php -S server for runtime checks
         run: |
-          # cores should be taken from the os i think not hardcoded here.
-          PHP_CLI_SERVER_WORKERS=4 nohup php -S 127.0.0.1:8888 -t /tmp/wp > /tmp/php-server.log 2>&1 < /dev/null &
+          workers=$(nproc)
+          [ "$workers" -lt 2 ] && workers=2
+          PHP_CLI_SERVER_WORKERS="$workers" nohup php -S 127.0.0.1:8888 -t /tmp/wp > /tmp/php-server.log 2>&1 < /dev/null &
           curl -sf --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:8888 > /dev/null
 
       - name: Run WP Plugin Check
@@ -611,29 +621,37 @@ jobs:
           fi
 
   # ==============================================================================
-  #  3d. Parallel Test: Playwright E2E Smoke Tests (bare php -S + MariaDB)
+  #  3d. Parallel Test: Playwright E2E Smoke Tests (bare php -S + preinstalled MySQL)
   # ==============================================================================
   playwright-tests:
-    name: Run Playwright E2E Tests
+    name: Run Playwright E2E Tests (${{ matrix.shardIndex }}/${{ matrix.shardTotal }})
     needs: [setup, build]
     if: needs.setup.outputs.tests_playwright == 'true'
     runs-on: ubuntu-latest
-    services:
-      mysql:
-        image: mariadb:10.11
-        env:
-          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes'
-          MARIADB_DATABASE: wordpress
-        ports:
-          - 3306:3306
-        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=3
+    strategy:
+      fail-fast: false
+      matrix:
+        shardIndex: [1, 2, 3, 4]
+        shardTotal: [4]
     steps:
       - uses: actions/checkout@v4
+
+      - name: Start preinstalled MySQL and create DB
+        run: |
+          sudo systemctl start mysql.service
+          mysql -uroot -proot -e "
+            CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY 'root';
+            GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION;
+            CREATE DATABASE IF NOT EXISTS wordpress;
+            FLUSH PRIVILEGES;
+          "
 
       - name: Setup PHP 8.4 for pq
         uses: shivammathur/setup-php@2.37.2
         with:
           php-version: '8.4'
+          extensions: mysql, mysqli, pdo_mysql, mbstring, xml, curl, zip, gd, intl
+          ini-values: memory_limit=512M
           coverage: none
 
       - name: Resolve E2E dependencies via pq
@@ -645,10 +663,15 @@ jobs:
           envFiles=(env.php)
           [ -f env.ci.php ] && envFiles+=(env.ci.php)
 
+          depsOut="$(pq get "${envFiles[@]}" dependencies || true)"
+
+          echo "deps output"
+          echo "$depsOut"
           # dependencies here refers to the 'dependencies' top level key in env.php
-          pq get "${envFiles[@]}" dependencies > /tmp/deps.txt || true
+          echo "$depsOut" > /tmp/deps.txt || true
 
       - name: Switch PHP for testing
+        if: needs.setup.outputs.php_version_tests_e2e != '8.4'
         uses: shivammathur/setup-php@2.37.2
         with:
           php-version: ${{ needs.setup.outputs.php_version_tests_e2e }}
@@ -660,8 +683,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.wp-cli/cache
-          key: wp-cli-cache-${{ runner.os }}-wp-${{ needs.build.outputs.wpVersion }}
+          key: wp-cli-cache-${{ runner.os }}-wp-${{ needs.build.outputs.wpVersion }}-${{ hashFiles('env.php', 'env.ci.php') }}
           restore-keys: |
+            wp-cli-cache-${{ runner.os }}-wp-${{ needs.build.outputs.wpVersion }}-
             wp-cli-cache-${{ runner.os }}-wp-
 
       - name: Install WP-CLI
@@ -680,7 +704,7 @@ jobs:
             --path=/tmp/wp \
             --dbname=wordpress \
             --dbuser=root \
-            --dbpass="" \
+            --dbpass="root" \
             --dbhost=127.0.0.1 \
             --extra-php <<'PHP'
           define( 'WP_DEBUG', true );
@@ -724,22 +748,45 @@ jobs:
 
       - name: Start bare php -S WordPress server and verify health
         run: |
-          PHP_CLI_SERVER_WORKERS=4 nohup php -S 127.0.0.1:8888 -t /tmp/wp > /tmp/php-server.log 2>&1 < /dev/null &
+          workers=$(nproc)
+          [ "$workers" -lt 2 ] && workers=2
+          PHP_CLI_SERVER_WORKERS="$workers" nohup php -S 127.0.0.1:8888 -t /tmp/wp > /tmp/php-server.log 2>&1 < /dev/null &
           curl -I --fail --retry 15 --retry-delay 1 --retry-connrefused http://127.0.0.1:8888
 
       - uses: actions/setup-node@v6
         with:
           node-version: lts/*
 
+      - name: Cache node_modules
+        id: cache-node-modules
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
       - name: Install dependencies
+        if: steps.cache-node-modules.outputs.cache-hit != 'true'
         run: npm ci --no-audit
 
-      - name: Install Playwright Browsers
-        run: npx playwright install chrome
+      - name: Cache Playwright binaries (ffmpeg)
+        id: cache-playwright
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
+      - name: Install Playwright Browsers
+        if: steps.cache-playwright.outputs.cache-hit != 'true'
+        run: |
+          if [ ! -x /opt/google/chrome/chrome ]; then
+            npx playwright install chrome
+          else
+            npx playwright install ffmpeg
+          fi
+          
       - name: Run Playwright tests
         timeout-minutes: 15
-        run: npx playwright test e2e --reporter=list,github --retries=1
+        run: npx playwright test e2e --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }} --reporter=list,github --retries=1
         env:
           WP_BASE_URL: http://127.0.0.1:8888
           PLUGIN_VERSION: ${{ needs.build.outputs.pluginVersion }}
@@ -749,7 +796,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shardIndex }}
           path: playwright-report/
           retention-days: 30
 
@@ -757,7 +804,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
+          name: test-results-${{ matrix.shardIndex }}
           path: test-results/
           retention-days: 14
 
