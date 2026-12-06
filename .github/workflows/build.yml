@@ -593,6 +593,11 @@ jobs:
             composer run pre-test
           fi
 
+      - name: Install pq
+        id: setup-config
+        run: |
+          curl -L https://raw.githubusercontent.com/neblabs/pq/main/bin/install.sh | bash
+
       - name: Setup PHP tests target
         uses: shivammathur/setup-php@2.37.2
         with:
