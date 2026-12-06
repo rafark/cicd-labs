@@ -561,6 +561,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       IS_PHPUNIT: 'yes'
+      PLUGIN_BUILD_DIR: /tmp/builds/${{ needs.setup.outputs.slug }}
       ORG_REPO_TOKEN: ${{ secrets.ORG_REPO_TOKEN }}
     services:
       mysql:
@@ -572,6 +573,12 @@ jobs:
         options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=10s --health-timeout=5s --health-retries=3
     steps:
       - uses: actions/checkout@v4
+
+      - name: Download built plugin artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: plugin-build-staging
+          path: ${{ env.PLUGIN_BUILD_DIR }}
 
       # Boot PHP 8.5 for the pre-test hook so global tools can install using modern PHP.
       - name: Setup PHP 8.5 for Scoping
