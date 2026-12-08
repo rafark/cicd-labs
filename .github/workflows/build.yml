@@ -432,17 +432,23 @@ jobs:
 
           while IFS= read -r dep; do
             [ -z "$dep" ] && continue
-            [ "$dep" = "plugin-check" ] && continue
             if [ -d "$dep" ]; then
               depName=$(basename "$dep")
               cp -r "$dep" "/tmp/wp/wp-content/plugins/$depName"
-              wp plugin activate "$depName" --path=/tmp/wp
+              wp plugin activate "$depName" --path=/tmp/wp --context=cli
             else
-              wp plugin install "$dep" --activate --path=/tmp/wp
+              wp plugin install "$dep" --activate --path=/tmp/wp  --context=cli
             fi
           done < /tmp/deps.txt
 
-          wp plugin activate "$PLUGIN_SLUG" --path=/tmp/wp
+          echo "=== 1. Running wp plugin activate with --debug ==="
+          wp plugin activate "$PLUGIN_SLUG" --path=/tmp/wp --context=cli
+
+          echo "=== 2. Checking plugin was activated ==="
+          wp plugin list --path=/tmp/wp  --context=cli
+
+          # 1 on false which should make the whole job
+          wp plugin is-active "$PLUGIN_SLUG" --path=/tmp/wp  --context=cli
 
       - name: Start bare php -S server for runtime checks
         run: |
@@ -465,8 +471,8 @@ jobs:
 
           set +e
           wp plugin check "$PLUGIN_SLUG" \
+            --context=cli \
             --format=json \
-            --require=./wp-content/plugins/plugin-check/cli.php \
             "${extraArgs[@]}" > /tmp/plugin-check-results.txt 2> /tmp/plugin-check-stderr.txt
           cmdExit=$?
           set -e
@@ -475,6 +481,12 @@ jobs:
           cat /tmp/plugin-check-results.txt
           cat /tmp/plugin-check-stderr.txt >&2
           echo "::endgroup::"
+
+          if [ ! -s /tmp/plugin-check-results.txt ]; then
+            echo "ERROR: Plugin Check produced empty output (exit=$cmdExit)" >&2
+            [ -f /tmp/wp/wp-content/debug.log ] && tail -n 50 /tmp/wp/wp-content/debug.log >&2
+            exit 1
+          fi
 
           php -r '
           $raw = file_get_contents("/tmp/plugin-check-results.txt");
@@ -750,13 +762,20 @@ jobs:
             if [ -d "$dep" ]; then
               depName=$(basename "$dep")
               cp -r "$dep" "/tmp/wp/wp-content/plugins/$depName"
-              wp plugin activate "$depName" --path=/tmp/wp
+              wp plugin activate "$depName" --path=/tmp/wp --context=cli
             else
-              wp plugin install "$dep" --activate --path=/tmp/wp
+              wp plugin install "$dep" --activate --path=/tmp/wp  --context=cli
             fi
           done < /tmp/deps.txt
 
-          wp plugin activate "$PLUGIN_SLUG" --path=/tmp/wp
+          echo "=== 1. Running wp plugin activate with --debug ==="
+          wp plugin activate "$PLUGIN_SLUG" --path=/tmp/wp --context=cli
+
+          echo "=== 2. Checking plugin was activated ==="
+          wp plugin list --path=/tmp/wp  --context=cli
+
+          # 1 on false which should make the whole job
+          wp plugin is-active "$PLUGIN_SLUG" --path=/tmp/wp  --context=cli
 
       - name: Start bare php -S WordPress server and verify health
         run: |
@@ -795,7 +814,7 @@ jobs:
           else
             npx playwright install ffmpeg
           fi
-          
+
       - name: Run Playwright tests
         timeout-minutes: 15
         run: npx playwright test e2e --shard=${{ matrix.shardIndex }}/${{ matrix.shardTotal }} --reporter=list,github --retries=1
